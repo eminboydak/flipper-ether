@@ -3,12 +3,18 @@
 //! Politika hard-code değil: varsayılan ISM profili + lisanslı operatörün
 //! kendi band planı (config.toml). RX (spektrum) sınırsız, salt-okunur.
 
+pub mod cli_flow;
 pub mod device;
 pub mod ir;
 pub mod nfc;
 pub mod policy;
 pub mod signal;
 pub mod tags;
+
+pub use cli_flow::{
+    classify_prompt, nfc_dump_saved_path, parse_rfid_read, parse_tx_report, FlowError, Prompt,
+    RfidCard, TxReport,
+};
 
 pub use device::{cli_transmit, cli_transmit_with, list_ports, DeviceError, Session};
 pub use flipper_rpc::proto::gui::InputKey;
