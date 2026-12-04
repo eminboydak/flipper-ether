@@ -304,13 +304,21 @@ fn main() {
                 };
                 authorize(&intent, confirm, &profile)?;
                 let content = generate_raw(pattern, freq_hz, duration_ms);
+                let samples = content
+                    .lines()
+                    .find(|l| l.starts_with("RAW_Data: "))
+                    .map(|l| l.split_whitespace().count() - 1)
+                    .unwrap_or(0);
                 let mut session = Session::open_first()?;
                 session.write_file(GEN_PATH, &content)?;
                 println!(
-                    "→ {GEN_PATH} yazıldı ({} B · {:.3} MHz · {pattern:?})",
+                    "→ {GEN_PATH} yazıldı ({} B · {samples} örnek · {:.3} MHz · {pattern:?})",
                     content.len(),
                     freq
                 );
+                if samples >= 500 {
+                    println!("  (güvenli sınır: {samples} örnek — OOM koruması)");
+                }
                 run_tx_flow(&mut session, GEN_PATH, duration_ms)?;
                 Ok(())
             };

@@ -10,6 +10,9 @@ pub const GEN_DIR: &str = "/ext/ether";
 pub const GEN_PATH: &str = "/ext/ether/gen.sub";
 /// Cihazın kendi dosyalarından doğrulanan preset adı (aeb/home dosyalarından).
 pub const PRESET: &str = "FuriHalSubGhzPresetOok650Async";
+/// Güvenli örnek sınırı — cihaz hafızası için. 17 KB'lık dosya OOM çökertti
+/// (2026-12-04 gözlemi); çalışan referans dosya ~4,7 KB ≈ 550 örnek.
+pub const MAX_SAMPLES: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pattern {
@@ -42,7 +45,7 @@ pub fn generate_raw(pattern: Pattern, freq_hz: u64, duration_ms: u64) -> String 
     match pattern {
         Pattern::Noise => {
             let mut state: u64 = 0x9E37_79B9_7F4A_7C15; // xorshift64, deterministik
-            while now < total_us {
+            while now < total_us && data.len() < MAX_SAMPLES {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
@@ -50,7 +53,7 @@ pub fn generate_raw(pattern: Pattern, freq_hz: u64, duration_ms: u64) -> String 
                 let h = pulse.min(total_us - now);
                 data.push(h.to_string());
                 now += h;
-                if now >= total_us {
+                if now >= total_us || data.len() >= MAX_SAMPLES {
                     break;
                 }
                 state ^= state << 13;
@@ -64,7 +67,7 @@ pub fn generate_raw(pattern: Pattern, freq_hz: u64, duration_ms: u64) -> String 
         }
         Pattern::Pulse => {
             // 300 µs açık + 1700 µs kapalı → ~500 Hz düzenli atım
-            while now + 2_000 <= total_us {
+            while now + 2_000 <= total_us && data.len() + 2 <= MAX_SAMPLES {
                 data.push("300".to_string());
                 data.push("-1700".to_string());
                 now += 2_000;
@@ -120,6 +123,16 @@ mod tests {
             (40_000..=60_000).contains(&total),
             "yaklaşık 50ms olmalı: {total}"
         );
+    }
+
+    #[test]
+    fn generation_respects_sample_cap() {
+        let c = generate_raw(Pattern::Noise, 433_920_000, 60_000); // 60 sn iste
+        let count = raw_line(&c).split_whitespace().count();
+        assert!(count <= MAX_SAMPLES, "örnek sınırı aşıldı: {count}");
+        let c2 = generate_raw(Pattern::Pulse, 433_920_000, 60_000);
+        let count2 = raw_line(&c2).split_whitespace().count();
+        assert!(count2 <= MAX_SAMPLES, "örnek sınırı aşıldı: {count2}");
     }
 
     #[test]
