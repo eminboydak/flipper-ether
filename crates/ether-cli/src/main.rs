@@ -97,6 +97,24 @@ enum Command {
         #[arg(long, default_value_t = 1500)]
         duration_ms: u64,
     },
+    /// Yerel .sub dosyasını cihaza yaz ve gönder (prop sesleri hattı)
+    TxPush {
+        /// Yerel .sub dosya yolu
+        #[arg(long)]
+        local: String,
+        /// Yayın gerekçesi (log'a yazılır, zorunlu)
+        #[arg(long)]
+        reason: String,
+        /// Yayını onayla (politika gereği zorunlu)
+        #[arg(long)]
+        confirm: bool,
+        /// Ek bekleme (ms) — varsayılan: dosya süresi × tekrar + 8000
+        #[arg(long)]
+        wait_ms: Option<u64>,
+        /// Tekrar sayısı (cihazın defaultu 10;1 = tek sefer)
+        #[arg(long)]
+        repeat: Option<u32>,
+    },
     /// Canlı spektrum analizi (RX sınırsız — salt okunur)
     Spectrum,
     /// RPC ping + cihaz bilgisi (gerçek donanım testi — salt okunur)
@@ -304,6 +322,79 @@ fn main() {
                     println!("  (güvenli sınır: {samples} örnek — OOM koruması)");
                 }
                 let out = cli_transmit(&port, GEN_PATH, duration_ms + 1200)?;
+                println!("TX çıktısı: {}", out.trim());
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::TxPush {
+            local,
+            reason,
+            confirm,
+            wait_ms,
+            repeat,
+        } => {
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let content = std::fs::read_to_string(&local)?;
+                let hz: u64 = content
+                    .lines()
+                    .find_map(|l| {
+                        l.strip_prefix("Frequency: ")
+                            .and_then(|v| v.trim().parse().ok())
+                    })
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "yerel dosyada 'Frequency:' satırı bulunamadı",
+                        )
+                    })?;
+                let freq = hz as f64 / 1_000_000.0;
+                // RAW_Data toplam süresi (µs) — bekleme hesabı için
+                let dur_ms: u64 = content
+                    .lines()
+                    .find(|l| l.starts_with("RAW_Data: "))
+                    .map(|l| {
+                        l.trim_start_matches("RAW_Data: ")
+                            .split_whitespace()
+                            .filter_map(|n| n.parse::<i64>().ok())
+                            .map(|n| n.unsigned_abs())
+                            .sum::<u64>()
+                            / 1000
+                    })
+                    .unwrap_or(1000);
+                let name = std::path::Path::new(&local)
+                    .file_name()
+                    .ok_or_else(|| {
+                        std::io::Error::new(std::io::ErrorKind::InvalidInput, "geçersiz dosya adı")
+                    })?
+                    .to_string_lossy()
+                    .to_string();
+                let dest = format!("/ext/ether/{name}");
+                let intent = TxIntent {
+                    frequency_mhz: freq,
+                    file: dest.clone().into(),
+                    reason,
+                };
+                authorize(&intent, confirm, &profile)?;
+                println!(
+                    "Politika geçti — profil: {} · {:.3} MHz · sinyal {dur_ms} ms → {dest}",
+                    profile.name, freq
+                );
+                let port = first_port()?;
+                {
+                    let mut session = Session::open(&port)?;
+                    session.write_file(&dest, &content)?;
+                }
+                println!("→ {dest} yazıldı ({} B)", content.len());
+                let wait = wait_ms.unwrap_or(dur_ms * repeat.unwrap_or(10) as u64 + 8000);
+                let cmd = match repeat {
+                    Some(n) => format!("subghz tx_from_file {dest} {n}"),
+                    None => format!("subghz tx_from_file {dest}"),
+                };
+                let out = cli_transmit_with(&port, &cmd, wait)?;
                 println!("TX çıktısı: {}", out.trim());
                 Ok(())
             };

@@ -176,17 +176,22 @@ impl Session {
     }
 }
 
-/// Metin CLI ile dosyayı gönder: `subghz tx_from_file <path>`.
+/// Metin CLI ile dosyayı gönder: `subghz tx_from_file <path> [repeat]`.
 ///
 /// RPC oturumu **kapalı** olmalı (port münhasır). Bu yol buton enjeksiyonunu
 /// bypass eder — cihazın kendi CLI komutu dosyayı yükleyip gönderir.
 /// Dönen değer teşhis için ham çıktı (prompt dahil).
 pub fn cli_transmit(port: &str, device_path: &str, wait_ms: u64) -> Result<String, DeviceError> {
+    cli_transmit_with(port, &format!("subghz tx_from_file {device_path}"), wait_ms)
+}
+
+/// Ham CLI komutu ile gönder (repeat vb. parametreler için).
+pub fn cli_transmit_with(port: &str, command: &str, wait_ms: u64) -> Result<String, DeviceError> {
     use flipper_rpc::transport::serial::cli::SerialCliTransport;
     use flipper_rpc::transport::Transport;
 
     let mut cli = SerialCliTransport::new(port).map_err(|e| DeviceError::Connect(e.to_string()))?;
-    cli.send(format!("subghz tx_from_file {device_path}"))
+    cli.send(command.to_string())
         .map_err(|e| DeviceError::Rpc(e.to_string()))?;
     // TX cihazda çalışır (~dosya süresi) — önce bekle, sonra topla.
     std::thread::sleep(std::time::Duration::from_millis(wait_ms));
