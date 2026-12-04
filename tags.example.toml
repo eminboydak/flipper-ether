@@ -1,0 +1,25 @@
+# Flipper TTRPG Toolkit — tag defteri örneği
+# Kullanım: ether-core TagRegistry (UTF-8 TOML). UID'ler cihazdan gelir
+# (nfc dump / rfid read); arama büyük harf/ayraç farkına duyarlı değil.
+
+[[tag]]
+uid = "04:A3:2B:9F:1C:80:00"
+kind = "nfc"
+title = "Gizemli Mektup"
+type = "message"
+content = "Kapı seni bekliyor. Gece yarısı gel."
+
+[[tag]]
+uid = "0A1B2C3D"
+kind = "rfid"
+title = "Eski Anahtar"
+type = "item"
+content = "Bodrum kapısını açar."
+
+[[tag]]
+uid = "DE:AD:BE:EF:01"
+kind = "nfc"
+title = "Kayıp Çocuk"
+type = "url"
+content = "Kayıt defteri açılıyor…"
+url = "https://example.com/kayip-cocuk"
