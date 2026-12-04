@@ -67,18 +67,26 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 </section>
 
 <section class="panel">
-  <h2>Hızlı Test <span class="faint">tek tuş · onay penceresi çıkar ·433.92 MHz ·1 tekrar</span></h2>
-  <div class="row">
-    <div><button id="q-noise" onclick="quick('noise','Parazit',4000)">Parazit gönder</button></div>
-    <div><button id="q-pulse" onclick="quick('pulse','Nabız',5200)">Nabız gönder</button></div>
-    <div><button id="q-morse" onclick="quickMorse()">Morse "KAPI" gönder</button></div>
+  <h2>Sinyal Kütüphanesi <span class="faint" style="text-transform:none">hazır sinyaller · tekrar:
+    <select id="frepeat" style="width:auto;padding:3px 8px;font-size:14px">
+      <option value="1" selected>1</option><option value="2">2</option><option value="5">5</option><option value="10">10</option>
+    </select></span></h2>
+  <div class="row" style="margin-bottom:8px">
+    <div><button onclick="sendSignal('/ext/ether/parazit.sub','Parazit')">Parazit</button></div>
+    <div><button onclick="sendSignal('/ext/ether/nabiz.sub','Nabız')">Nabız</button></div>
+    <div><button onclick="sendSignal('/ext/ether/morse-kapi.sub','Morse KAPI')">Morse "KAPI"</button></div>
   </div>
-  <div class="hint">Radyo433.920 MHz'de açık olsun. Duyduğunuzu net yaz: parazit mi, nabız mı, morse mi, hiçbir şey mi.</div>
+  <div class="row">
+    <div><button onclick="sendSignal('/ext/ether/yaratik.sub','Yaratık')">Yaratık</button></div>
+    <div><button onclick="sendSignal('/ext/ether/arpej.sub','Arpej')">Arpej</button></div>
+    <div><button class="ghost" onclick="loadFiles()" style="width:100%;padding:11px 22px;font-size:15px">Tüm dosyalar</button></div>
+  </div>
+  <div class="hint">Radyo433.920 MHz'de (step5, CTCSS kapalı) açık olsun. Hepsi cihazda elle de çalınabilir: SubGhz → Load → /ext/ether/.</div>
   <pre id="qout" hidden></pre>
 </section>
 
 <section class="panel">
-  <h2>Üretilen Sinyal Yayınla <span class="faint">(tx-gen)</span></h2>
+  <h2>Sinyal Üret <span class="faint">(tx-gen — deneme)</span></h2>
   <div class="row">
     <div>
       <label>Desen</label>
@@ -112,11 +120,7 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 </section>
 
 <section class="panel">
-  <h2>Cihaz Dosyaları <span class="faint" style="text-transform:none">tekrar:
-    <select id="frepeat" style="width:auto;padding:3px 8px;font-size:14px">
-      <option value="1" selected>1</option><option value="5">5</option><option value="10">10</option>
-    </select></span>
-    <button class="ghost" onclick="loadFiles()">yenile</button></h2>
+  <h2>Cihaz Dosyaları <button class="ghost" onclick="loadFiles()">yenile</button></h2>
   <div class="files" id="files"><span class="faint">yükleniyor…</span></div>
 </section>
 
@@ -164,7 +168,8 @@ async function loadStatus() {
 
 function setBusy(b) {
   busy = b;
-  for (const id of ["q-noise","q-pulse","q-morse","txbtn"]) $(id).disabled = b;
+  for (const id of ["txbtn"]) $(id).disabled = b;
+  for (const b2 of document.querySelectorAll(".panel button")) b2.disabled = b;
 }
 
 function show(el, text) { el.hidden = false; el.textContent = text; }
@@ -187,19 +192,11 @@ async function post(url, payload, out) {
   }
 }
 
-async function quick(pattern, label, duration) {
-  if (!confirm(label + " gönderilsin mi? (433.92 MHz ·2 tekrar)")) return;
-  await post("/api/tx-gen", {
-    pattern, freq: 433.92, reason: "hızlı test — " + label.toLowerCase(),
-    confirm: true, duration_ms: duration, repeat: 2
-  }, $("qout"));
-}
-
-async function quickMorse() {
-  if (!confirm('Morse "KAPI" gönderilsin mi? (433.92 MHz ·2 tekrar)')) return;
+async function sendSignal(path, label) {
+  if (!confirm(label + " gönderilsin mi? (433.92 MHz)")) return;
   await post("/api/send", {
-    file: "/ext/ether/3-morse-kapi.sub", reason: "hızlı test — morse kapi",
-    confirm: true, repeat: 2
+    file: path, reason: "kütüphane — " + label.toLowerCase(),
+    confirm: true, repeat: parseInt($("frepeat").value, 10)
   }, $("qout"));
 }
 
