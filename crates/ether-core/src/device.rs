@@ -1,19 +1,95 @@
 //! Cihaz bağlantısı: `flipper-rpc` seri transport sarmalayıcısı.
+//!
+//! İçerik güvenliği: yalnız **okuma** (Ping · DeviceInfo · StorageList).
+//! `StorageWrite` / `StorageDelete` / `StorageMkdir` bu katmanda bilinçli olarak
+//! **YOK** — cihazdaki mevcut içerik asla değiştirilemez.
 
+use flipper_rpc::proto::storage::ListRequest;
+use flipper_rpc::rpc::req::Request;
+use flipper_rpc::rpc::res::{ReadDirItem, Response};
+use flipper_rpc::transport::serial::rpc::SerialRpcTransport;
+use flipper_rpc::transport::Transport;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum DeviceError {
     #[error("port listesi alınamadı: {0}")]
     List(String),
+    #[error("bağlantı kurulamadı: {0}")]
+    Connect(String),
+    #[error("RPC hatası: {0}")]
+    Rpc(String),
+    #[error("beklenmeyen yanıt: {0}")]
+    Unexpected(String),
 }
 
-/// Bağlı Flipper portlarını listele (USB seri).
-///
-/// MVP kapsamı: port keşfi. TX/spektrum/IR işlemleri `flipper-rpc`
-/// `SerialRpcTransport` ile bir sonraki adımda gelir.
+/// Bağlı Flipper portlarını listele (USB seri) — salt okunur.
 pub fn list_ports() -> Result<Vec<String>, DeviceError> {
     let ports = flipper_rpc::transport::serial::list_flipper_ports()
         .map_err(|e| DeviceError::List(e.to_string()))?;
     Ok(ports.into_iter().map(|p| p.port_name).collect())
+}
+
+/// Açık RPC oturumu (USB seri). Yalnız salt-okunur işlemler sunar.
+pub struct Session {
+    inner: SerialRpcTransport,
+}
+
+impl Session {
+    /// Belirli bir portu açar (RPC oturumu transport kendisi başlatır).
+    pub fn open(port: &str) -> Result<Self, DeviceError> {
+        let inner =
+            SerialRpcTransport::new(port).map_err(|e| DeviceError::Connect(e.to_string()))?;
+        Ok(Self { inner })
+    }
+
+    /// İlk bulunan Flipper portunu açar.
+    pub fn open_first() -> Result<Self, DeviceError> {
+        let ports = list_ports()?;
+        let port = ports
+            .first()
+            .ok_or_else(|| DeviceError::Connect("Flipper bağlı değil".into()))?;
+        Self::open(port)
+    }
+
+    /// Uzak tarafın canlı olduğunu doğrular (round-trip).
+    pub fn ping(&mut self) -> Result<(), DeviceError> {
+        match self
+            .inner
+            .send_and_receive(Request::Ping(vec![0xE7, 0xF0, 0xE5, 0xD2]))
+        {
+            Ok(Response::Ping(_)) => Ok(()),
+            Ok(other) => Err(DeviceError::Unexpected(format!("{other:?}"))),
+            Err(e) => Err(DeviceError::Rpc(e.to_string())),
+        }
+    }
+
+    /// Cihaz bilgisi (firmware, donanım…) — salt okunur.
+    pub fn device_info(&mut self) -> Result<String, DeviceError> {
+        match self.inner.send_and_receive(Request::SystemDeviceInfo) {
+            Ok(Response::SystemDeviceInfo(info)) => Ok(format!("{info:?}")),
+            Ok(other) => Err(DeviceError::Unexpected(format!("{other:?}"))),
+            Err(e) => Err(DeviceError::Rpc(e.to_string())),
+        }
+    }
+
+    /// Dizin listeleme — **salt okunur**: mevcut içeriğe dokunulmaz.
+    pub fn list_dir(&mut self, path: &str) -> Result<Vec<String>, DeviceError> {
+        let request = Request::StorageList(ListRequest {
+            path: path.to_string(),
+            include_md5: false,
+            filter_max_size: 0,
+        });
+        match self.inner.send_and_receive(request) {
+            Ok(Response::StorageList(items)) => Ok(items
+                .iter()
+                .map(|item| match item {
+                    ReadDirItem::Dir(name) => format!("{name}/"),
+                    ReadDirItem::File(name, size, _) => format!("{name}  ({size} B)"),
+                })
+                .collect()),
+            Ok(other) => Err(DeviceError::Unexpected(format!("{other:?}"))),
+            Err(e) => Err(DeviceError::Rpc(e.to_string())),
+        }
+    }
 }

@@ -6,7 +6,7 @@
 pub mod device;
 pub mod policy;
 
-pub use device::list_ports;
+pub use device::{list_ports, DeviceError, Session};
 pub use policy::{
     authorize, is_ism_band, BandProfile, PolicyError, ProfileError, TransmissionLog, TxIntent,
 };

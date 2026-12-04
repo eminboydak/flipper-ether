@@ -6,7 +6,7 @@
 //! planını tanımlar.
 
 use clap::{Parser, Subcommand};
-use ether_core::{authorize, list_ports, BandProfile, TxIntent};
+use ether_core::{authorize, list_ports, BandProfile, Session, TxIntent};
 
 #[derive(Parser)]
 #[command(
@@ -40,6 +40,21 @@ enum Command {
     },
     /// Canlı spektrum analizi (RX sınırsız — salt okunur)
     Spectrum,
+    /// RPC ping + cihaz bilgisi (gerçek donanım testi — salt okunur)
+    Probe {
+        /// Port (varsayılan: ilk bulunan Flipper)
+        #[arg(long)]
+        port: Option<String>,
+    },
+    /// Cihazdaki bir dizini listele (SALT OKUNUR — içeriğe dokunulmaz)
+    Ls {
+        /// Yol (varsayılan: /ext/subghz)
+        #[arg(long, default_value = "/ext/subghz")]
+        path: String,
+        /// Port (varsayılan: ilk bulunan Flipper)
+        #[arg(long)]
+        port: Option<String>,
+    },
     /// IR dosyası gönder (TV vs. — dosya yerinde okunur, salt okunur)
     Ir {
         /// Cihazdaki IR dosya yolu (örn. /ext/infrared/TV.ir)
@@ -117,6 +132,43 @@ fn main() {
         Command::Spectrum => {
             // MVP2: freq analyzer uygulaması + ekran görüntüsü (RPC) ya da CLI okuması.
             println!("Spektrum: cihaz katmanı MVP2 (flipper-rpc / freq_analyzer). RX sınırsızdır.");
+        }
+        Command::Probe { port } => {
+            let result = (|| -> Result<(), ether_core::DeviceError> {
+                let mut session = match port {
+                    Some(p) => Session::open(&p)?,
+                    None => Session::open_first()?,
+                };
+                session.ping()?;
+                println!("Ping: OK ✓");
+                println!("Cihaz: {}", session.device_info()?);
+                Ok(())
+            })();
+            if let Err(e) = result {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::Ls { path, port } => {
+            let result = (|| -> Result<Vec<String>, ether_core::DeviceError> {
+                let mut session = match port {
+                    Some(p) => Session::open(&p)?,
+                    None => Session::open_first()?,
+                };
+                session.list_dir(&path)
+            })();
+            match result {
+                Ok(entries) => {
+                    println!("{path} (salt okunur):");
+                    for e in entries {
+                        println!("  {e}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
         }
         Command::Ir { file } => {
             // MVP2: Infrared uygulamasını dosyayla başlat + buton dizisi (RPC).
