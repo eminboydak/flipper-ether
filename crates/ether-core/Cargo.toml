@@ -11,4 +11,4 @@ description = "Connection helpers + RF safety policy for flipper-ether"
 thiserror.workspace = true
 serde.workspace = true
 toml = "0.9"
-flipper-rpc = { version = "0.9", features = ["easy-rpc", "transport-serial-optimized"] }
+flipper-rpc = { version = "0.9", features = ["easy-rpc", "transport-serial-optimized", "fs-read"] }

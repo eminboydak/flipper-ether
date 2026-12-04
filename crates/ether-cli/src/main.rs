@@ -6,7 +6,8 @@
 //! planını tanımlar.
 
 use clap::{Parser, Subcommand};
-use ether_core::{authorize, list_ports, BandProfile, Session, TxIntent};
+use ether_core::{authorize, list_ports, BandProfile, InputKey, Session, TxIntent};
+use std::time::Duration;
 
 #[derive(Parser)]
 #[command(
@@ -23,12 +24,9 @@ struct Cli {
 enum Command {
     /// Portları, aktif band profilini ve durumu göster (salt okunur)
     Status,
-    /// Aktif band profilinde RAW sinyal yayınla — dosya yerinde okunur (salt okunur)
+    /// Aktif band profilinde RAW sinyal yayınla — frekans DOSYADAN okunur (salt okunur)
     Tx {
-        /// Frekans (MHz) — aktif band profilinde olmalı
-        #[arg(long)]
-        freq: f64,
-        /// Cihazdaki RAW dosya yolu (örn. /ext/subghz/etkin.sub)
+        /// Cihazdaki RAW/Key dosya yolu (örn. /ext/subghz/aeb_isik.sub)
         #[arg(long)]
         file: String,
         /// Yayın gerekçesi (log'a yazılır, zorunlu)
@@ -37,6 +35,30 @@ enum Command {
         /// Yayını onayla (politika gereği zorunlu)
         #[arg(long)]
         confirm: bool,
+        /// Yayın süresi (ms)
+        #[arg(long, default_value_t = 2000)]
+        duration_ms: u64,
+    },
+    /// Uygulamada dosya aç — İLETİM YOK, yalnız ekran (güvenli ön test)
+    Open {
+        /// Cihazdaki dosya yolu
+        #[arg(long)]
+        file: String,
+        /// Uygulama adı (varsayılan: subghz)
+        #[arg(long, default_value = "subghz")]
+        app: String,
+        /// AppStart'a verilecek args (varsayılan: dosya yolu)
+        #[arg(long)]
+        args: Option<String>,
+    },
+    /// GUI tuşlarına sırayla bas (kontrol yüzeyi): ör. --keys Down,Ok
+    Keys {
+        /// Virgülle ayrılmış tuşlar: Up,Down,Left,Right,Ok,Back
+        #[arg(long)]
+        keys: String,
+        /// Tuşlar arası bekleme (ms)
+        #[arg(long, default_value_t = 250)]
+        gap_ms: u64,
     },
     /// Canlı spektrum analizi (RX sınırsız — salt okunur)
     Spectrum,
@@ -104,29 +126,108 @@ fn main() {
             }
         }
         Command::Tx {
-            freq,
             file,
             reason,
             confirm,
+            duration_ms,
         } => {
-            let intent = TxIntent {
-                frequency_mhz: freq,
-                file: file.clone().into(),
-                reason,
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let mut session = Session::open_first()?;
+                // Frekans DOSYADAN okunur — kullanıcı girdisi değil, kaynağı güvenli yapar.
+                let content = session.read_file_to_string(&file)?;
+                let hz: u64 = content
+                    .lines()
+                    .find_map(|l| {
+                        l.strip_prefix("Frequency: ")
+                            .and_then(|v| v.trim().parse().ok())
+                    })
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "dosyada 'Frequency:' satırı bulunamadı",
+                        )
+                    })?;
+                let freq = hz as f64 / 1_000_000.0;
+                let intent = TxIntent {
+                    frequency_mhz: freq,
+                    file: file.clone().into(),
+                    reason,
+                };
+                authorize(&intent, confirm, &profile)?;
+                println!(
+                    "Politika geçti — profil: {} · frekans: {:.3} MHz (dosyadan) · süre: {duration_ms} ms",
+                    profile.name, freq
+                );
+                // Soğuk başlatma: subghz args ile dosyayı açar. Uygulama zaten
+                // aynı dosyayla açıksa SYSTEM_LOCKED gelir — mevcut ekran kullanılır.
+                match session.start_app_with_args("subghz", &file) {
+                    Ok(()) => std::thread::sleep(Duration::from_millis(1000)),
+                    Err(e) if e.to_string().contains("SYSTEM_LOCKED") => {
+                        println!("(uygulama zaten açık — mevcut ekran kullanılacak)");
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+                // Send'e ulaş: menü yönü ne olursa olsun (dikey: Down, yatay: Right)
+                session.press_short(InputKey::Down)?;
+                std::thread::sleep(Duration::from_millis(250));
+                session.press_short(InputKey::Right)?;
+                std::thread::sleep(Duration::from_millis(250));
+                session.press_short(InputKey::Ok)?;
+                println!("▲ TX başladı — radyoda duymalısın ({duration_ms} ms)");
+                std::thread::sleep(Duration::from_millis(duration_ms));
+                session.press_short(InputKey::Back)?;
+                println!("■ TX durdu (Back) — log: {freq:.3} MHz, gerekçe kaydedildi");
+                Ok(())
             };
-            match authorize(&intent, confirm, &profile) {
-                Ok(()) => {
-                    // MVP2: flipper-rpc SerialRpcTransport → RAW dosyayı yerinde oku,
-                    // SubGhz uygulamasını başlat, buton dizisiyle TX'i onayla.
-                    println!(
-                        "Politika geçti (profil: {}) — cihaz katmanı MVP2: {freq} MHz ← {file}",
-                        profile.name
-                    );
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::Open { file, app, args } => {
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let mut session = Session::open_first()?;
+                let args = args.unwrap_or_else(|| file.clone());
+                println!("→ AppStart({app}, args={args:?})");
+                session.start_app_with_args(&app, &args)?;
+                std::thread::sleep(Duration::from_millis(1000));
+                println!("→ AppLoadFile({file})");
+                session.app_load_file(&file)?;
+                std::thread::sleep(Duration::from_millis(600));
+                println!("Açıldı (iletişim YOK): {file} — Flipper ekranına bak.");
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::Keys { keys, gap_ms } => {
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let mut session = Session::open_first()?;
+                for k in keys.split(',').map(|s| s.trim()) {
+                    let key = match k {
+                        "Up" => InputKey::Up,
+                        "Down" => InputKey::Down,
+                        "Left" => InputKey::Left,
+                        "Right" => InputKey::Right,
+                        "Ok" | "OK" | "Enter" => InputKey::Ok,
+                        "Back" | "Esc" => InputKey::Back,
+                        other => {
+                            eprintln!("bilinmeyen tuş: {other} (Up,Down,Left,Right,Ok,Back)");
+                            std::process::exit(2);
+                        }
+                    };
+                    session.press_short(key)?;
+                    println!("⌨ {k}");
+                    std::thread::sleep(Duration::from_millis(gap_ms));
                 }
-                Err(e) => {
-                    eprintln!("{e}");
-                    std::process::exit(1);
-                }
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
             }
         }
         Command::Spectrum => {

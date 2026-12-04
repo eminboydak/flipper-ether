@@ -4,6 +4,9 @@
 //! `StorageWrite` / `StorageDelete` / `StorageMkdir` bu katmanda bilinçli olarak
 //! **YOK** — cihazdaki mevcut içerik asla değiştirilemez.
 
+use flipper_rpc::fs::FsRead;
+use flipper_rpc::proto::app::{AppLoadFileRequest, StartRequest};
+use flipper_rpc::proto::gui::{InputKey, InputType, SendInputEventRequest};
 use flipper_rpc::proto::storage::ListRequest;
 use flipper_rpc::rpc::req::Request;
 use flipper_rpc::rpc::res::{ReadDirItem, Response};
@@ -91,5 +94,56 @@ impl Session {
             Ok(other) => Err(DeviceError::Unexpected(format!("{other:?}"))),
             Err(e) => Err(DeviceError::Rpc(e.to_string())),
         }
+    }
+
+    /// Dosya içeriğini oku — **salt okunur**.
+    pub fn read_file_to_string(&mut self, path: &str) -> Result<String, DeviceError> {
+        self.inner
+            .fs_read_to_string(path)
+            .map(|c| c.into_owned())
+            .map_err(|e| DeviceError::Rpc(e.to_string()))
+    }
+
+    /// Uygulama başlat (ör. "SubGhz"). İletim içermez.
+    pub fn start_app(&mut self, name: &str) -> Result<(), DeviceError> {
+        self.start_app_with_args(name, "")
+    }
+
+    /// Uygulama başlat — args ile (ör. dosya yolu doğrudan args olarak).
+    pub fn start_app_with_args(&mut self, name: &str, args: &str) -> Result<(), DeviceError> {
+        let request = Request::AppStart(StartRequest {
+            name: name.to_string(),
+            args: args.to_string(),
+        });
+        self.inner
+            .send_and_receive(request)
+            .map(|_| ())
+            .map_err(|e| DeviceError::Rpc(e.to_string()))
+    }
+
+    /// Çalışan uygulamadan dosya yükle (ör. SubGhz'e .sub). İletim içermez —
+    /// yalnız ekranı dosyaya bağlar.
+    pub fn app_load_file(&mut self, path: &str) -> Result<(), DeviceError> {
+        let request = Request::AppLoadFile(AppLoadFileRequest {
+            path: path.to_string(),
+        });
+        self.inner
+            .send_and_receive(request)
+            .map(|_| ())
+            .map_err(|e| DeviceError::Rpc(e.to_string()))
+    }
+
+    /// GUI tuşuna kısa basış (Press → Release → Short sırasıyla).
+    pub fn press_short(&mut self, key: InputKey) -> Result<(), DeviceError> {
+        for kind in [InputType::Press, InputType::Release, InputType::Short] {
+            let request = Request::GuiSendInputEvent(SendInputEventRequest {
+                key: key as i32,
+                r#type: kind as i32,
+            });
+            self.inner
+                .send_and_receive(request)
+                .map_err(|e| DeviceError::Rpc(e.to_string()))?;
+        }
+        Ok(())
     }
 }
