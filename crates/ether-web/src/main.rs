@@ -14,8 +14,8 @@ use axum::{
     Json, Router,
 };
 use ether_core::{
-    authorize, cli_transmit, content_frequency_hz, generate_raw, list_ports, BandProfile, Pattern,
-    Session, TxIntent, GEN_PATH,
+    authorize, cli_transmit_with, content_frequency_hz, generate_raw, list_ports, BandProfile,
+    Pattern, Session, TxIntent, GEN_PATH,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
