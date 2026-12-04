@@ -49,7 +49,7 @@ pub fn generate_raw(pattern: Pattern, freq_hz: u64, duration_ms: u64) -> String 
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                let pulse = 100 + (state % 500) as u64; // 100–599 µs açık
+                let pulse = 100 + (state % 500); // 100–599 µs açık
                 let h = pulse.min(total_us - now);
                 data.push(h.to_string());
                 now += h;
@@ -59,7 +59,7 @@ pub fn generate_raw(pattern: Pattern, freq_hz: u64, duration_ms: u64) -> String 
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                let space = 100 + (state % 700) as u64; // 100–799 µs kapalı
+                let space = 100 + (state % 700); // 100–799 µs kapalı
                 let l = space.min(total_us - now);
                 data.push(format!("-{l}"));
                 now += l;
