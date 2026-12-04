@@ -7,40 +7,16 @@
 
 use clap::{Parser, Subcommand};
 use ether_core::{
-    authorize, generate_raw, list_ports, BandProfile, InputKey, Pattern, Session, TxIntent,
-    GEN_PATH,
+    authorize, cli_transmit, generate_raw, list_ports, BandProfile, InputKey, Pattern, Session,
+    TxIntent, GEN_PATH,
 };
 use std::time::Duration;
 
-/// Ortak TX akışı: uygulamayı kapat → dosyayla aç → Send'e git → yayınla → durdur.
-fn run_tx_flow(
-    session: &mut Session,
-    file: &str,
-    duration_ms: u64,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // Kapat: global GUI Back tuşları ile (app-RPC oturum bağımlı olabilir;
-    // masaüstü ekranında ekstra Back zararsızdır).
-    for i in 0..4 {
-        if let Err(e) = session.press_short(InputKey::Back) {
-            println!("(back {i} notu: {e})");
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(300));
-    }
-    std::thread::sleep(Duration::from_millis(500));
-    session.start_app_with_args("subghz", file)?;
-    std::thread::sleep(Duration::from_millis(1000));
-    // Send'e ulaş: menü yönü ne olursa olsun (dikey: Down, yatay: Right)
-    session.press_short(InputKey::Down)?;
-    std::thread::sleep(Duration::from_millis(250));
-    session.press_short(InputKey::Right)?;
-    std::thread::sleep(Duration::from_millis(250));
-    session.press_short(InputKey::Ok)?;
-    println!("▲ TX başladı — radyoda duymalısın ({duration_ms} ms): {file}");
-    std::thread::sleep(Duration::from_millis(duration_ms + 500));
-    session.press_short(InputKey::Back)?;
-    println!("■ TX durdu (Back)");
-    Ok(())
+/// İlk bağlı Flipper portu.
+fn first_port() -> Result<String, Box<dyn std::error::Error>> {
+    list_ports()?.into_iter().next().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "Flipper bağlı değil").into()
+    })
 }
 
 #[derive(Parser)]
@@ -193,22 +169,25 @@ fn main() {
             duration_ms,
         } => {
             let run = || -> Result<(), Box<dyn std::error::Error>> {
-                let mut session = Session::open_first()?;
-                // Frekans DOSYADAN okunur — kullanıcı girdisi değil, kaynağı güvenli yapar.
-                let content = session.read_file_to_string(&file)?;
-                let hz: u64 = content
-                    .lines()
-                    .find_map(|l| {
-                        l.strip_prefix("Frequency: ")
-                            .and_then(|v| v.trim().parse().ok())
-                    })
-                    .ok_or_else(|| {
-                        std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "dosyada 'Frequency:' satırı bulunamadı",
-                        )
-                    })?;
-                let freq = hz as f64 / 1_000_000.0;
+                let port = first_port()?;
+                // Frekans DOSYADAN okunur; RPC oturumu kapanır ki CLI portu alsın.
+                let freq = {
+                    let mut session = Session::open(&port)?;
+                    let content = session.read_file_to_string(&file)?;
+                    let hz: u64 = content
+                        .lines()
+                        .find_map(|l| {
+                            l.strip_prefix("Frequency: ")
+                                .and_then(|v| v.trim().parse().ok())
+                        })
+                        .ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "dosyada 'Frequency:' satırı bulunamadı",
+                            )
+                        })?;
+                    hz as f64 / 1_000_000.0
+                }; // session düşer → port serbest
                 let intent = TxIntent {
                     frequency_mhz: freq,
                     file: file.clone().into(),
@@ -216,10 +195,11 @@ fn main() {
                 };
                 authorize(&intent, confirm, &profile)?;
                 println!(
-                    "Politika geçti — profil: {} · frekans: {:.3} MHz (dosyadan) · süre: {duration_ms} ms",
+                    "Politika geçti — profil: {} · frekans: {:.3} MHz (dosyadan)",
                     profile.name, freq
                 );
-                run_tx_flow(&mut session, &file, duration_ms)?;
+                let out = cli_transmit(&port, &file, duration_ms + 1200)?;
+                println!("TX çıktısı: {}", out.trim());
                 Ok(())
             };
             if let Err(e) = run() {
@@ -309,8 +289,12 @@ fn main() {
                     .find(|l| l.starts_with("RAW_Data: "))
                     .map(|l| l.split_whitespace().count() - 1)
                     .unwrap_or(0);
-                let mut session = Session::open_first()?;
-                session.write_file(GEN_PATH, &content)?;
+                // RPC ile yaz (oturum düşer → port CLI'ya geçer) → metin CLI ile gönder.
+                let port = first_port()?;
+                {
+                    let mut session = Session::open(&port)?;
+                    session.write_file(GEN_PATH, &content)?;
+                }
                 println!(
                     "→ {GEN_PATH} yazıldı ({} B · {samples} örnek · {:.3} MHz · {pattern:?})",
                     content.len(),
@@ -319,7 +303,8 @@ fn main() {
                 if samples >= 500 {
                     println!("  (güvenli sınır: {samples} örnek — OOM koruması)");
                 }
-                run_tx_flow(&mut session, GEN_PATH, duration_ms)?;
+                let out = cli_transmit(&port, GEN_PATH, duration_ms + 1200)?;
+                println!("TX çıktısı: {}", out.trim());
                 Ok(())
             };
             if let Err(e) = run() {

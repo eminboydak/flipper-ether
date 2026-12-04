@@ -24,12 +24,14 @@ bindings) · `serialport`/tokio.
 ## Status
 
 **Working (v0.1, 2026-12-04):** policy core + tests; real-device chain
-verified end-to-end — port discovery, RPC ping, read-only `ls`/`cat`, **and
-generated-signal TX** (`tx-gen`: host-generated RAW → `/ext/ether/gen.sub` →
-SubGhz open → Send → transmit → back). Spectrum + IR chains pending.
+verified end-to-end — port discovery, RPC ping, read-only `ls`/`cat`,
+generated-signal TX, **and direct PC transmission**: host generates RAW →
+RPC write to `/ext/ether/` → text-CLI `subghz tx_from_file` → on-air.
+Verified by handheld radio (TA5STN). Button-injection path abandoned for TX
+(GUI menu navigation unreliable); text CLI is the transmit path.
 
-Known note: after a RAW send the Flipper screen went away (app self-exit or
-screen sleep — to be pinned down). Spectrum/IR next.
+Known notes: RAW files cap at 500 samples (device OOM above ~17 KB; format
+limit 1024 elements/line); spectrum + IR chains pending.
 
 ## Roadmap
 

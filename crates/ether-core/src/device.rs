@@ -133,9 +133,10 @@ impl Session {
             .map_err(|e| DeviceError::Rpc(e.to_string()))
     }
 
-    /// GUI tuşuna kısa basış (Press → Release → Short sırasıyla).
+    /// GUI tuşuna kısa basış. Sıra kanıtlanmış sıra: Press → Short → Release
+    /// (2026-12-04: Release→Short sırası Send'e ulaşmıyordu).
     pub fn press_short(&mut self, key: InputKey) -> Result<(), DeviceError> {
-        for kind in [InputType::Press, InputType::Release, InputType::Short] {
+        for kind in [InputType::Press, InputType::Short, InputType::Release] {
             let request = Request::GuiSendInputEvent(SendInputEventRequest {
                 key: key as i32,
                 r#type: kind as i32,
@@ -173,4 +174,34 @@ impl Session {
             .map_err(|e| DeviceError::Rpc(e.to_string()))?;
         Ok(())
     }
+}
+
+/// Metin CLI ile dosyayı gönder: `subghz tx_from_file <path>`.
+///
+/// RPC oturumu **kapalı** olmalı (port münhasır). Bu yol buton enjeksiyonunu
+/// bypass eder — cihazın kendi CLI komutu dosyayı yükleyip gönderir.
+/// Dönen değer teşhis için ham çıktı (prompt dahil).
+pub fn cli_transmit(port: &str, device_path: &str, wait_ms: u64) -> Result<String, DeviceError> {
+    use flipper_rpc::transport::serial::cli::SerialCliTransport;
+    use flipper_rpc::transport::Transport;
+
+    let mut cli = SerialCliTransport::new(port).map_err(|e| DeviceError::Connect(e.to_string()))?;
+    cli.send(format!("subghz tx_from_file {device_path}"))
+        .map_err(|e| DeviceError::Rpc(e.to_string()))?;
+    // TX cihazda çalışır (~dosya süresi) — önce bekle, sonra topla.
+    std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+    let mut out = String::new();
+    for _ in 0..8 {
+        match cli.receive() {
+            Ok(s) if !s.is_empty() => out.push_str(&s),
+            Ok(_) => {}
+            Err(_) if out.is_empty() => std::thread::sleep(std::time::Duration::from_millis(250)),
+            Err(_) => break,
+        }
+        if out.contains(">: ") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Ok(out)
 }
