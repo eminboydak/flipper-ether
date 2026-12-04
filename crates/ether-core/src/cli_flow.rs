@@ -104,9 +104,34 @@ pub fn content_frequency_hz(content: &str) -> Option<u64> {
         .and_then(|v| v.trim().parse::<u64>().ok())
 }
 
+/// Bilinen CLI hata işaretlerini yakala — çıktı "başarılı" görünse bile
+/// (ör. "illegal option" hatası TX'in hiç başlamadığı anlamına gelir).
+pub fn cli_tx_error(output: &str) -> Option<String> {
+    for marker in ["illegal option", "usage:", "ERROR_"] {
+        if let Some(pos) = output.find(marker) {
+            let start = output[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let end = output[pos..]
+                .find('\n')
+                .map(|i| pos + i)
+                .unwrap_or(output.len());
+            return Some(output[start..end].trim().to_string());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_tx_error_detects_silent_failures() {
+        let bad = "Load_keystore OK\nsubghz tx_from_file:: illegal option -- 1\nusage: subghz tx_from_file: <file> <Repeat> <Device>\n>: ";
+        let err = cli_tx_error(bad).expect("yakalanmalı");
+        assert!(err.contains("illegal option"));
+        let clean = "Listening at /x. Frequency=433920000\n..........\n>: ";
+        assert_eq!(cli_tx_error(clean), None);
+    }
 
     #[test]
     fn content_frequency_reads_sub_header() {

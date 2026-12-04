@@ -14,8 +14,8 @@ use axum::{
     Json, Router,
 };
 use ether_core::{
-    authorize, cli_transmit_with, content_frequency_hz, generate_raw, list_ports, BandProfile,
-    Pattern, Session, TxIntent, GEN_PATH,
+    authorize, cli_tx_error, cli_transmit_with, content_frequency_hz, generate_raw, list_ports,
+    BandProfile, Pattern, Session, TxIntent, GEN_PATH,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -99,6 +99,23 @@ fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Günlüğe girecek kısa çıktı özeti (tek satır,240 karakter sınırı).
+fn snippet(s: &str) -> String {
+    let joined = s
+        .replace('\r', "\n")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let t: String = joined.chars().take(240).collect();
+    if joined.chars().count() > 240 {
+        format!("{t}…")
+    } else {
+        t
+    }
 }
 
 fn first_port() -> Result<String, String> {
@@ -225,8 +242,12 @@ async fn tx_gen(State(st): State<AppState>, Json(req): Json<TxGenReq>) -> Json<T
             session.write_file(GEN_PATH, &content).map_err(|e| e.to_string())?;
         }
         let wait = duration * repeat as u64 + 1200;
-        let cmd = format!("subghz tx_from_file {GEN_PATH} {repeat}");
+        // repeat + device (0 = dahili CC1101) birlikte verilmeli — tek başına "illegal option".
+        let cmd = format!("subghz tx_from_file {GEN_PATH} {repeat} 0");
         let out = cli_transmit_with(&port, &cmd, wait).map_err(|e| e.to_string())?;
+        if let Some(err) = cli_tx_error(&out) {
+            return Err(err);
+        }
         Ok(format!(
             "{GEN_PATH} yazıldı ({} B) · {:.3} MHz · {pattern:?} · {repeat}×\n{}",
             content.len(),
@@ -238,7 +259,12 @@ async fn tx_gen(State(st): State<AppState>, Json(req): Json<TxGenReq>) -> Json<T
 
     match outcome {
         Ok(Ok(message)) => {
-            push_log(&st, "tx-gen", detail, true);
+            push_log(
+                &st,
+                "tx-gen",
+                format!("{detail} · {}", snippet(&message)),
+                true,
+            );
             Json(TxResult { ok: true, message })
         }
         Ok(Err(e)) => {
@@ -296,15 +322,23 @@ async fn send_file(State(st): State<AppState>, Json(req): Json<SendReq>) -> Json
             })
             .unwrap_or(1000);
         let wait = dur * repeat as u64 + 1500;
-        let cmd = format!("subghz tx_from_file {file} {repeat}");
+        let cmd = format!("subghz tx_from_file {file} {repeat} 0");
         let out = cli_transmit_with(&port, &cmd, wait).map_err(|e| e.to_string())?;
+        if let Some(err) = cli_tx_error(&out) {
+            return Err(err);
+        }
         Ok(format!("{file} · {freq_hz} Hz · {repeat}×\n{}", out.trim()))
     })
     .await;
 
     match outcome {
         Ok(Ok(message)) => {
-            push_log(&st, "send", format!("{} · {}", req.file, req.reason), true);
+            push_log(
+                &st,
+                "send",
+                format!("{} · {} · {}", req.file, req.reason, snippet(&message)),
+                true,
+            );
             Json(TxResult { ok: true, message })
         }
         Ok(Err(e)) => {

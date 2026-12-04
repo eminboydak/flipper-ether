@@ -391,7 +391,7 @@ fn main() {
                 println!("→ {dest} yazıldı ({} B)", content.len());
                 let wait = wait_ms.unwrap_or(dur_ms * repeat.unwrap_or(10) as u64 + 8000);
                 let cmd = match repeat {
-                    Some(n) => format!("subghz tx_from_file {dest} {n}"),
+                    Some(n) => format!("subghz tx_from_file {dest} {n} 0"),
                     None => format!("subghz tx_from_file {dest}"),
                 };
                 let out = cli_transmit_with(&port, &cmd, wait)?;

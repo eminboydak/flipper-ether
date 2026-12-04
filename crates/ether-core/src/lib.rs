@@ -12,8 +12,8 @@ pub mod signal;
 pub mod tags;
 
 pub use cli_flow::{
-    classify_prompt, content_frequency_hz, nfc_dump_saved_path, parse_rfid_read, parse_tx_report,
-    FlowError, Prompt, RfidCard, TxReport,
+    classify_prompt, cli_tx_error, content_frequency_hz, nfc_dump_saved_path, parse_rfid_read,
+    parse_tx_report, FlowError, Prompt, RfidCard, TxReport,
 };
 
 pub use device::{cli_transmit, cli_transmit_with, list_ports, DeviceError, Session};
