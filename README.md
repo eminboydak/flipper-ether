@@ -12,11 +12,12 @@ live spectrum, IR blasts, NFC prop tags.
 
 ## Workspace
 
-| Crate        | Role                                                                                                             |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `ether-core` | Connection helpers (`flipper-rpc`) + **RF safety policy**: ISM allowlist, confirm gate, transmission log         |
-| `ether-cli`  | `ether status \| tx \| spectrum \| ir`                                                                           |
-| `ether-mcp`  | MCP server (`rmcp`): `flipper_status`, `flipper_tx_raw`, `flipper_tx_gen`, `flipper_spectrum`, `flipper_ir_send` |
+| Crate        | Role                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ether-core` | Connection helpers (`flipper-rpc`) + **RF safety policy**: ISM allowlist, confirm gate, transmission log + signal generation + parsers (tags / ir / nfc / cli_flow) |
+| `ether-cli`  | `ether status \| tx \| tx-gen \| tx-push \| spectrum \| ir \| probe \| ls \| cat \| keys \| open`                                                                   |
+| `ether-mcp`  | MCP server (`rmcp`): `flipper_status`, `flipper_tx_raw`, `flipper_tx_gen`, `flipper_spectrum`, `flipper_ir_send`                                                    |
+| `ether-web`  | **Masa paneli** (localhost:7420): durum, tx-gen butonları (gerekçe+onay), cihaz dosyaları, yayın günlüğü                                                            |
 
 Stack: `rmcp` (official Rust MCP SDK) · `flipper-rpc` (official protobuf RPC
 bindings) · `serialport`/tokio.
@@ -36,6 +37,12 @@ The MCP server's TX tools are wired to that same real path (not stubs):
 transmits via text-CLI `subghz tx_from_file`; `flipper_tx_gen` generates a
 noise/pulse signal, authorizes, writes it to `/ext/ether/gen.sub` over RPC,
 then transmits the same way. The server stays stateless (no session held).
+
+**Web panel (`ether-web`):** `cargo run -p ether-web` → <http://127.0.0.1:7420>
+— status (5s auto-refresh), tx-gen buttons with reason + confirm gate, device
+file list with send, transmission log. All device access is serialized behind
+one mutex (single serial port); status uses try-lock so it reports "busy"
+instead of blocking during a TX.
 
 Known notes: RAW files cap at 500 samples (device OOM above ~17 KB; format
 limit 1024 elements/line); spectrum + IR chains pending.

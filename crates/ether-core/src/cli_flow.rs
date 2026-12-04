@@ -96,9 +96,26 @@ pub fn parse_tx_report(output: &str) -> TxReport {
     }
 }
 
+/// İçerikten `Frequency:` satırını oku (Hz) — .sub dosyalarının kaynağı.
+pub fn content_frequency_hz(content: &str) -> Option<u64> {
+    content
+        .lines()
+        .find_map(|l| l.strip_prefix("Frequency: "))
+        .and_then(|v| v.trim().parse::<u64>().ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_frequency_reads_sub_header() {
+        let sub =
+            "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: 433920000\nPreset: X\n";
+        assert_eq!(content_frequency_hz(sub), Some(433_920_000));
+        assert_eq!(content_frequency_hz("Frequency: olmaz\n"), None);
+        assert_eq!(content_frequency_hz("satır yok"), None);
+    }
 
     #[test]
     fn prompt_classification_prefers_subshell() {
