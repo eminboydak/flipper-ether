@@ -44,33 +44,42 @@ pub fn generate_raw(pattern: Pattern, freq_hz: u64, duration_ms: u64) -> String 
 
     match pattern {
         Pattern::Noise => {
+            // Uzun grain'ler (15–80 ms): hafıza örnek SAYISINA bağlı, süreye
+            // değil — mikro-saniyelik grain'ler500 örnek sınırında ~200 ms'ye
+            // düşüyordu (duyulmuyordu). Uzun grain'lerle sınır dakikaları doldurur.
             let mut state: u64 = 0x9E37_79B9_7F4A_7C15; // xorshift64, deterministik
+            let mut high = true;
             while now < total_us && data.len() < MAX_SAMPLES {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                let pulse = 100 + (state % 500); // 100–599 µs açık
-                let h = pulse.min(total_us - now);
-                data.push(h.to_string());
-                now += h;
-                if now >= total_us || data.len() >= MAX_SAMPLES {
-                    break;
-                }
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                let space = 100 + (state % 700); // 100–799 µs kapalı
-                let l = space.min(total_us - now);
-                data.push(format!("-{l}"));
-                now += l;
+                let grain_us = (15 + (state % 66)) * 1000; //15–80 ms
+                let dur = grain_us.min(total_us - now);
+                data.push(if high {
+                    dur.to_string()
+                } else {
+                    format!("-{dur}")
+                });
+                now += dur;
+                high = !high;
             }
         }
         Pattern::Pulse => {
-            // 300 µs açık + 1700 µs kapalı → ~500 Hz düzenli atım
-            while now + 2_000 <= total_us && data.len() + 2 <= MAX_SAMPLES {
-                data.push("300".to_string());
-                data.push("-1700".to_string());
-                now += 2_000;
+            // lub-dub döngüsü: +150 −250 +120 −800 ms ≈1.32 sn — nabız hissi.
+            const CYCLE: [(u64, bool); 4] = [(150, true), (250, false), (120, true), (800, false)];
+            while now < total_us && data.len() < MAX_SAMPLES {
+                for (ms, high) in CYCLE {
+                    if now >= total_us || data.len() >= MAX_SAMPLES {
+                        break;
+                    }
+                    let dur = (ms * 1000).min(total_us - now);
+                    data.push(if high {
+                        dur.to_string()
+                    } else {
+                        format!("-{dur}")
+                    });
+                    now += dur;
+                }
             }
         }
     }
@@ -105,12 +114,12 @@ mod tests {
 
     #[test]
     fn noise_alternates_signs_and_fills_duration() {
-        let c = generate_raw(Pattern::Noise, 433_920_000, 50);
+        let c = generate_raw(Pattern::Noise, 433_920_000, 400);
         let nums: Vec<i64> = raw_line(&c)
             .split_whitespace()
             .map(|n| n.parse().expect("sayı"))
             .collect();
-        assert!(nums.len() > 10);
+        assert!(nums.len() >= 4, "uzun grain bekleniyordu: {}", nums.len());
         assert!(nums[0] > 0, "ilk eleman pulse (+) olmalı");
         for w in nums.windows(2) {
             assert!(
@@ -120,8 +129,8 @@ mod tests {
         }
         let total: u64 = nums.iter().map(|n| n.unsigned_abs()).sum();
         assert!(
-            (40_000..=60_000).contains(&total),
-            "yaklaşık 50ms olmalı: {total}"
+            (395_000..=400_000).contains(&total),
+            "400ms dolmalı: {total}"
         );
     }
 
@@ -137,13 +146,18 @@ mod tests {
 
     #[test]
     fn pulse_pattern_is_periodic() {
-        let c = generate_raw(Pattern::Pulse, 433_920_000, 10);
+        let c = generate_raw(Pattern::Pulse, 433_920_000, 5000);
         let nums: Vec<i64> = raw_line(&c)
             .split_whitespace()
             .map(|n| n.parse().expect("sayı"))
             .collect();
-        for w in nums.chunks(2) {
-            assert_eq!(w, &[300, -1700]);
+        assert!(nums.len() <= MAX_SAMPLES);
+        assert!(nums[0] > 0);
+        // lub-dub döngüsü: +150 −250 +120 −800 ms (µs cinsinden)
+        for w in nums.chunks(4).take(3) {
+            assert_eq!(w, &[150_000, -250_000, 120_000, -800_000]);
         }
+        let total: u64 = nums.iter().map(|n| n.unsigned_abs()).sum();
+        assert!(total <= 5_000_000, "süre aşıldı: {total}");
     }
 }
