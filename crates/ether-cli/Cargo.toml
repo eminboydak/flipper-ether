@@ -1,0 +1,12 @@
+[package]
+name = "ether-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "RF-safe Flipper Zero CLI: status, tx, spectrum, ir"
+
+[dependencies]
+ether-core.workspace = true
+clap = { version = "4", features = ["derive"] }

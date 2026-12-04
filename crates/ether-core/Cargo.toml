@@ -1,0 +1,14 @@
+[package]
+name = "ether-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Connection helpers + RF safety policy for flipper-ether"
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+toml = "0.9"
+flipper-rpc = { version = "0.9", features = ["easy-rpc", "transport-serial-optimized"] }

@@ -1,0 +1,16 @@
+[package]
+name = "ether-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "MCP server for RF-safe Flipper Zero control (rmcp)"
+
+[dependencies]
+ether-core.workspace = true
+rmcp = { version = "0.8", features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+serde.workspace = true
+serde_json = "1"
+schemars = "1"

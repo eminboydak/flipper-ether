@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/ether-core", "crates/ether-cli", "crates/ether-mcp"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Muhammed Emin Boydak (eminboydak)"]
+repository = "https://github.com/eminboydak/flipper-ether"
+
+[workspace.dependencies]
+ether-core = { path = "crates/ether-core" }
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
