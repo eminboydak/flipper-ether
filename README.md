@@ -12,11 +12,11 @@ live spectrum, IR blasts, NFC prop tags.
 
 ## Workspace
 
-| Crate        | Role                                                                                                     |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| `ether-core` | Connection helpers (`flipper-rpc`) + **RF safety policy**: ISM allowlist, confirm gate, transmission log |
-| `ether-cli`  | `ether status \| tx \| spectrum \| ir`                                                                   |
-| `ether-mcp`  | MCP server (`rmcp`): `flipper_status`, `flipper_tx_raw`, `flipper_spectrum`, `flipper_ir_send`           |
+| Crate        | Role                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `ether-core` | Connection helpers (`flipper-rpc`) + **RF safety policy**: ISM allowlist, confirm gate, transmission log         |
+| `ether-cli`  | `ether status \| tx \| spectrum \| ir`                                                                           |
+| `ether-mcp`  | MCP server (`rmcp`): `flipper_status`, `flipper_tx_raw`, `flipper_tx_gen`, `flipper_spectrum`, `flipper_ir_send` |
 
 Stack: `rmcp` (official Rust MCP SDK) · `flipper-rpc` (official protobuf RPC
 bindings) · `serialport`/tokio.
@@ -29,6 +29,13 @@ generated-signal TX, **and direct PC transmission**: host generates RAW →
 RPC write to `/ext/ether/` → text-CLI `subghz tx_from_file` → on-air.
 Verified by handheld radio (TA5STN). Button-injection path abandoned for TX
 (GUI menu navigation unreliable); text CLI is the transmit path.
+
+The MCP server's TX tools are wired to that same real path (not stubs):
+`flipper_tx_raw` reads the file over RPC (frequency comes from the file,
+`freq_mhz` must match within 0.001 MHz), authorizes, drops the session, then
+transmits via text-CLI `subghz tx_from_file`; `flipper_tx_gen` generates a
+noise/pulse signal, authorizes, writes it to `/ext/ether/gen.sub` over RPC,
+then transmits the same way. The server stays stateless (no session held).
 
 Known notes: RAW files cap at 500 samples (device OOM above ~17 KB; format
 limit 1024 elements/line); spectrum + IR chains pending.
