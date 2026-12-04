@@ -7,8 +7,8 @@
 
 use clap::{Parser, Subcommand};
 use ether_core::{
-    authorize, cli_transmit, generate_raw, list_ports, BandProfile, InputKey, Pattern, Session,
-    TxIntent, GEN_PATH,
+    authorize, cli_transmit, cli_transmit_with, generate_raw, list_ports, BandProfile, InputKey,
+    Pattern, Session, TxIntent, GEN_PATH,
 };
 use std::time::Duration;
 
