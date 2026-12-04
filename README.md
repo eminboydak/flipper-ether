@@ -23,9 +23,13 @@ bindings) · `serialport`/tokio.
 
 ## Status
 
-**Scaffold (v0.1).** Policy core is implemented and unit-tested; device I/O
-(`flipper-rpc` transport) lands next. Target firmware: **Unleashed** (RPC/CLI
-compatible with official) — apps run on top of it as `.fap`; no firmware fork.
+**Working (v0.1, 2026-12-04):** policy core + tests; real-device chain
+verified end-to-end — port discovery, RPC ping, read-only `ls`/`cat`, **and
+generated-signal TX** (`tx-gen`: host-generated RAW → `/ext/ether/gen.sub` →
+SubGhz open → Send → transmit → back). Spectrum + IR chains pending.
+
+Known note: after a RAW send the Flipper screen went away (app self-exit or
+screen sleep — to be pinned down). Spectrum/IR next.
 
 ## Roadmap
 

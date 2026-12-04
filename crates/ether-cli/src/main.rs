@@ -6,8 +6,42 @@
 //! planını tanımlar.
 
 use clap::{Parser, Subcommand};
-use ether_core::{authorize, list_ports, BandProfile, InputKey, Session, TxIntent};
+use ether_core::{
+    authorize, generate_raw, list_ports, BandProfile, InputKey, Pattern, Session, TxIntent,
+    GEN_PATH,
+};
 use std::time::Duration;
+
+/// Ortak TX akışı: uygulamayı kapat → dosyayla aç → Send'e git → yayınla → durdur.
+fn run_tx_flow(
+    session: &mut Session,
+    file: &str,
+    duration_ms: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Kapat: global GUI Back tuşları ile (app-RPC oturum bağımlı olabilir;
+    // masaüstü ekranında ekstra Back zararsızdır).
+    for i in 0..4 {
+        if let Err(e) = session.press_short(InputKey::Back) {
+            println!("(back {i} notu: {e})");
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    session.start_app_with_args("subghz", file)?;
+    std::thread::sleep(Duration::from_millis(1000));
+    // Send'e ulaş: menü yönü ne olursa olsun (dikey: Down, yatay: Right)
+    session.press_short(InputKey::Down)?;
+    std::thread::sleep(Duration::from_millis(250));
+    session.press_short(InputKey::Right)?;
+    std::thread::sleep(Duration::from_millis(250));
+    session.press_short(InputKey::Ok)?;
+    println!("▲ TX başladı — radyoda duymalısın ({duration_ms} ms): {file}");
+    std::thread::sleep(Duration::from_millis(duration_ms + 500));
+    session.press_short(InputKey::Back)?;
+    println!("■ TX durdu (Back)");
+    Ok(())
+}
 
 #[derive(Parser)]
 #[command(
@@ -59,6 +93,33 @@ enum Command {
         /// Tuşlar arası bekleme (ms)
         #[arg(long, default_value_t = 250)]
         gap_ms: u64,
+    },
+    /// Dosya içeriğini yazdır (salt okunur — başlıkları görmek için)
+    Cat {
+        /// Cihazdaki dosya yolu
+        #[arg(long)]
+        file: String,
+        /// İlk kaç satır (varsayılan: 12)
+        #[arg(long, default_value_t = 12)]
+        lines: usize,
+    },
+    /// Sinyal üret + gönder (dosyasız akış): Mac üretir → /ext/ether/gen.sub → TX
+    TxGen {
+        /// Desen: noise (parazit) | pulse (nabız)
+        #[arg(long, default_value = "noise")]
+        pattern: String,
+        /// Frekans (MHz) — politika kontrolünden geçer
+        #[arg(long, default_value_t = 433.92)]
+        freq: f64,
+        /// Yayın gerekçesi (log'a yazılır, zorunlu)
+        #[arg(long)]
+        reason: String,
+        /// Yayını onayla (politika gereği zorunlu)
+        #[arg(long)]
+        confirm: bool,
+        /// Sinyal süresi (ms)
+        #[arg(long, default_value_t = 1500)]
+        duration_ms: u64,
     },
     /// Canlı spektrum analizi (RX sınırsız — salt okunur)
     Spectrum,
@@ -158,26 +219,7 @@ fn main() {
                     "Politika geçti — profil: {} · frekans: {:.3} MHz (dosyadan) · süre: {duration_ms} ms",
                     profile.name, freq
                 );
-                // Soğuk başlatma: subghz args ile dosyayı açar. Uygulama zaten
-                // aynı dosyayla açıksa SYSTEM_LOCKED gelir — mevcut ekran kullanılır.
-                match session.start_app_with_args("subghz", &file) {
-                    Ok(()) => std::thread::sleep(Duration::from_millis(1000)),
-                    Err(e) if e.to_string().contains("SYSTEM_LOCKED") => {
-                        println!("(uygulama zaten açık — mevcut ekran kullanılacak)");
-                        std::thread::sleep(Duration::from_millis(300));
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-                // Send'e ulaş: menü yönü ne olursa olsun (dikey: Down, yatay: Right)
-                session.press_short(InputKey::Down)?;
-                std::thread::sleep(Duration::from_millis(250));
-                session.press_short(InputKey::Right)?;
-                std::thread::sleep(Duration::from_millis(250));
-                session.press_short(InputKey::Ok)?;
-                println!("▲ TX başladı — radyoda duymalısın ({duration_ms} ms)");
-                std::thread::sleep(Duration::from_millis(duration_ms));
-                session.press_short(InputKey::Back)?;
-                println!("■ TX durdu (Back) — log: {freq:.3} MHz, gerekçe kaydedildi");
+                run_tx_flow(&mut session, &file, duration_ms)?;
                 Ok(())
             };
             if let Err(e) = run() {
@@ -223,6 +265,53 @@ fn main() {
                     println!("⌨ {k}");
                     std::thread::sleep(Duration::from_millis(gap_ms));
                 }
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::Cat { file, lines } => {
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let mut session = Session::open_first()?;
+                let content = session.read_file_to_string(&file)?;
+                for l in content.lines().take(lines) {
+                    println!("{l}");
+                }
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::TxGen {
+            pattern,
+            freq,
+            reason,
+            confirm,
+            duration_ms,
+        } => {
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let pattern = Pattern::parse(&pattern)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                let freq_hz = (freq * 1_000_000.0).round() as u64;
+                let intent = TxIntent {
+                    frequency_mhz: freq,
+                    file: GEN_PATH.into(),
+                    reason,
+                };
+                authorize(&intent, confirm, &profile)?;
+                let content = generate_raw(pattern, freq_hz, duration_ms);
+                let mut session = Session::open_first()?;
+                session.write_file(GEN_PATH, &content)?;
+                println!(
+                    "→ {GEN_PATH} yazıldı ({} B · {:.3} MHz · {pattern:?})",
+                    content.len(),
+                    freq
+                );
+                run_tx_flow(&mut session, GEN_PATH, duration_ms)?;
                 Ok(())
             };
             if let Err(e) = run() {

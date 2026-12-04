@@ -4,8 +4,8 @@
 //! `StorageWrite` / `StorageDelete` / `StorageMkdir` bu katmanda bilinçli olarak
 //! **YOK** — cihazdaki mevcut içerik asla değiştirilemez.
 
-use flipper_rpc::fs::FsRead;
-use flipper_rpc::proto::app::{AppLoadFileRequest, StartRequest};
+use flipper_rpc::fs::{FsCreateDir, FsRead, FsWrite};
+use flipper_rpc::proto::app::{AppExitRequest, AppLoadFileRequest, StartRequest};
 use flipper_rpc::proto::gui::{InputKey, InputType, SendInputEventRequest};
 use flipper_rpc::proto::storage::ListRequest;
 use flipper_rpc::rpc::req::Request;
@@ -144,6 +144,33 @@ impl Session {
                 .send_and_receive(request)
                 .map_err(|e| DeviceError::Rpc(e.to_string()))?;
         }
+        Ok(())
+    }
+
+    /// Çalışan uygulamayı kapat (deterministik TX akışı için).
+    /// Uygulama açık değilse hata döner — çağıran yok sayabilir.
+    pub fn exit_app(&mut self) -> Result<(), DeviceError> {
+        let request = Request::AppExit(AppExitRequest {});
+        self.inner
+            .send_and_receive(request)
+            .map(|_| ())
+            .map_err(|e| DeviceError::Rpc(e.to_string()))
+    }
+
+    /// Dosya yaz — **yalnızca `/ext/ether/` altında** (güvenlik sınırı).
+    /// Bu katman cihazdaki diğer hiçbir içeriğe yazmaz.
+    pub fn write_file(&mut self, path: &str, content: &str) -> Result<(), DeviceError> {
+        if !path.starts_with("/ext/ether/") {
+            return Err(DeviceError::Rpc(format!(
+                "yazma reddedildi: {path} — yalnız /ext/ether/ altına yazılır"
+            )));
+        }
+        self.inner
+            .fs_create_dir("/ext/ether")
+            .map_err(|e| DeviceError::Rpc(e.to_string()))?;
+        self.inner
+            .fs_write(path, content.as_bytes())
+            .map_err(|e| DeviceError::Rpc(e.to_string()))?;
         Ok(())
     }
 }

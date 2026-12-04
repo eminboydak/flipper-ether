@@ -5,9 +5,11 @@
 
 pub mod device;
 pub mod policy;
+pub mod signal;
 
 pub use device::{list_ports, DeviceError, Session};
 pub use flipper_rpc::proto::gui::InputKey;
 pub use policy::{
     authorize, is_ism_band, BandProfile, PolicyError, ProfileError, TransmissionLog, TxIntent,
 };
+pub use signal::{generate_raw, Pattern, GEN_DIR, GEN_PATH, PRESET};
