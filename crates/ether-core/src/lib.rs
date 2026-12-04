@@ -16,7 +16,9 @@ pub use cli_flow::{
     parse_tx_report, FlowError, Prompt, RfidCard, TxReport,
 };
 
-pub use device::{cli_transmit, cli_transmit_with, list_ports, DeviceError, Session};
+pub use device::{
+    cli_push_and_tx, cli_transmit, cli_transmit_with, list_ports, DeviceError, Session,
+};
 pub use flipper_rpc::proto::gui::InputKey;
 pub use ir::{parse_ir, to_tx_command, IrCommand, IrFile, IrParseError, IrRaw};
 pub use nfc::{parse_nfc_meta, NfcCard, NfcParseError};

@@ -69,8 +69,8 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 <section class="panel">
   <h2>Hızlı Test <span class="faint">tek tuş · onay penceresi çıkar ·433.92 MHz ·1 tekrar</span></h2>
   <div class="row">
-    <div><button id="q-noise" onclick="quick('noise','Parazit')">Parazit gönder</button></div>
-    <div><button id="q-pulse" onclick="quick('pulse','Nabız')">Nabız gönder</button></div>
+    <div><button id="q-noise" onclick="quick('noise','Parazit',4000)">Parazit gönder</button></div>
+    <div><button id="q-pulse" onclick="quick('pulse','Nabız',5200)">Nabız gönder</button></div>
     <div><button id="q-morse" onclick="quickMorse()">Morse "KAPI" gönder</button></div>
   </div>
   <div class="hint">Radyo433.920 MHz'de açık olsun. Duyduğunuzu net yaz: parazit mi, nabız mı, morse mi, hiçbir şey mi.</div>
@@ -187,19 +187,19 @@ async function post(url, payload, out) {
   }
 }
 
-async function quick(pattern, label) {
-  if (!confirm(label + " gönderilsin mi? (433.92 MHz ·1 tekrar)")) return;
+async function quick(pattern, label, duration) {
+  if (!confirm(label + " gönderilsin mi? (433.92 MHz ·2 tekrar)")) return;
   await post("/api/tx-gen", {
     pattern, freq: 433.92, reason: "hızlı test — " + label.toLowerCase(),
-    confirm: true, duration_ms: 1500, repeat: 1
+    confirm: true, duration_ms: duration, repeat: 2
   }, $("qout"));
 }
 
 async function quickMorse() {
-  if (!confirm('Morse "KAPI" gönderilsin mi? (433.92 MHz ·1 tekrar)')) return;
+  if (!confirm('Morse "KAPI" gönderilsin mi? (433.92 MHz ·2 tekrar)')) return;
   await post("/api/send", {
     file: "/ext/ether/3-morse-kapi.sub", reason: "hızlı test — morse kapi",
-    confirm: true, repeat: 1
+    confirm: true, repeat: 2
   }, $("qout"));
 }
 

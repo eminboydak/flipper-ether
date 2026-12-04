@@ -14,8 +14,8 @@ use axum::{
     Json, Router,
 };
 use ether_core::{
-    authorize, cli_tx_error, cli_transmit_with, content_frequency_hz, generate_raw, list_ports,
-    BandProfile, Pattern, Session, TxIntent, GEN_PATH,
+    authorize, cli_push_and_tx, cli_tx_error, cli_transmit_with, content_frequency_hz,
+    generate_raw, list_ports, BandProfile, Pattern, Session, TxIntent, GEN_PATH,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -237,14 +237,10 @@ async fn tx_gen(State(st): State<AppState>, Json(req): Json<TxGenReq>) -> Json<T
         authorize(&intent, confirm, &profile).map_err(|e| e.to_string())?;
         let content = generate_raw(pattern, freq_hz, duration);
         let port = first_port()?;
-        {
-            let mut session = Session::open(&port).map_err(|e| e.to_string())?;
-            session.write_file(GEN_PATH, &content).map_err(|e| e.to_string())?;
-        }
         let wait = duration * repeat as u64 + 1200;
-        // repeat + device (0 = dahili CC1101) birlikte verilmeli — tek başına "illegal option".
-        let cmd = format!("subghz tx_from_file {GEN_PATH} {repeat} 0");
-        let out = cli_transmit_with(&port, &cmd, wait).map_err(|e| e.to_string())?;
+        // Tek CLI oturumu: storage write + tx — çift el sıkışma yok (hızlı tepki).
+        let out = cli_push_and_tx(&port, GEN_PATH, &content, Some(repeat), wait)
+            .map_err(|e| e.to_string())?;
         if let Some(err) = cli_tx_error(&out) {
             return Err(err);
         }

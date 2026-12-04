@@ -195,8 +195,52 @@ pub fn cli_transmit_with(port: &str, command: &str, wait_ms: u64) -> Result<Stri
         .map_err(|e| DeviceError::Rpc(e.to_string()))?;
     // TX cihazda çalışır (~dosya süresi) — önce bekle, sonra topla.
     std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+    collect_until_prompt(&mut cli)
+}
+
+/// Tek CLI oturumunda dosyayı yaz ve gönder — RPC+CLI iki el sıkışmasını
+/// kaldırır (daha hızlı tepki). İçerik metindir (.sub); `storage write`
+/// Ctrl-C (0x03) ile sonlanır; ETX sonrası kalan `\r` zararsız boş satırdır.
+pub fn cli_push_and_tx(
+    port: &str,
+    device_path: &str,
+    content: &str,
+    repeat: Option<u32>,
+    tx_wait_ms: u64,
+) -> Result<String, DeviceError> {
+    use flipper_rpc::transport::serial::cli::SerialCliTransport;
+    use flipper_rpc::transport::Transport;
+
+    let mut cli = SerialCliTransport::new(port).map_err(|e| DeviceError::Connect(e.to_string()))?;
+
+    // 1) dosyayı yaz (yalnız /ext/ether/ guard'ı çağıran tarafta)
+    cli.send(format!("storage write {device_path}"))
+        .map_err(|e| DeviceError::Rpc(e.to_string()))?;
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    cli.send(format!("{content}\x03"))
+        .map_err(|e| DeviceError::Rpc(e.to_string()))?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let mut out = collect_until_prompt(&mut cli)?;
+
+    // 2) aynı bağlantıda gönder
+    let cmd = match repeat {
+        Some(n) => format!("subghz tx_from_file {device_path} {n} 0"),
+        None => format!("subghz tx_from_file {device_path}"),
+    };
+    cli.send(cmd).map_err(|e| DeviceError::Rpc(e.to_string()))?;
+    std::thread::sleep(std::time::Duration::from_millis(tx_wait_ms));
+    out.push_str(&collect_until_prompt(&mut cli)?);
+    Ok(out)
+}
+
+/// Prompt'a kadar çıktıyı topla (teşhis için ham).
+fn collect_until_prompt(
+    cli: &mut flipper_rpc::transport::serial::cli::SerialCliTransport,
+) -> Result<String, DeviceError> {
+    use flipper_rpc::transport::Transport;
+
     let mut out = String::new();
-    for _ in 0..8 {
+    for _ in 0..16 {
         match cli.receive() {
             Ok(s) if !s.is_empty() => out.push_str(&s),
             Ok(_) => {}
