@@ -176,8 +176,10 @@ async fn list_files(
         for dir in ["/ext/ether", "/ext/subghz"] {
             let entries = session.list_dir(dir).map_err(|e| e.to_string())?;
             for e in entries {
-                if !e.ends_with('/') {
-                    out.push(format!("{dir}/{e}"));
+                // list_dir gösterim formatı: "ad (123 B)" — gönderim için adı ayır
+                let name = e.split("  (").next().unwrap_or(&e).to_string();
+                if !name.ends_with('/') {
+                    out.push(format!("{dir}/{name}"));
                 }
             }
         }
