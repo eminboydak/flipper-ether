@@ -7,8 +7,8 @@
 
 use clap::{Parser, Subcommand};
 use ether_core::{
-    authorize, cli_transmit, cli_transmit_with, generate_raw, list_ports, BandProfile, InputKey,
-    Pattern, Session, TxIntent, GEN_PATH,
+    authorize, cli_push_and_tx, cli_transmit, cli_transmit_with, cli_tx_error, generate_raw,
+    list_ports, BandProfile, InputKey, Pattern, Session, TxIntent, GEN_PATH,
 };
 use std::time::Duration;
 
@@ -96,6 +96,12 @@ enum Command {
         /// Sinyal süresi (ms)
         #[arg(long, default_value_t = 1500)]
         duration_ms: u64,
+        /// Hedef cihaz yolu (varsayılan: /ext/ether/gen.sub)
+        #[arg(long)]
+        out: Option<String>,
+        /// Yalnız kaydet, gönderme (cihazda elle çalmak için)
+        #[arg(long)]
+        save: bool,
     },
     /// Yerel .sub dosyasını cihaza yaz ve gönder (prop sesleri hattı)
     TxPush {
@@ -114,6 +120,15 @@ enum Command {
         /// Tekrar sayısı (cihazın defaultu 10;1 = tek sefer)
         #[arg(long)]
         repeat: Option<u32>,
+    },
+    /// Yerel .sub dosyasını cihaza kaydet (gönderme — elle çalmak için)
+    Push {
+        /// Yerel .sub dosya yolu
+        #[arg(long)]
+        local: String,
+        /// Hedef ad (varsayılan: yerel dosya adı) — /ext/ether/ altına yazılır
+        #[arg(long)]
+        name: Option<String>,
     },
     /// Canlı spektrum analizi (RX sınırsız — salt okunur)
     Spectrum,
@@ -290,39 +305,93 @@ fn main() {
             reason,
             confirm,
             duration_ms,
+            out,
+            save,
         } => {
             let run = || -> Result<(), Box<dyn std::error::Error>> {
                 let pattern = Pattern::parse(&pattern)
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
                 let freq_hz = (freq * 1_000_000.0).round() as u64;
-                let intent = TxIntent {
-                    frequency_mhz: freq,
-                    file: GEN_PATH.into(),
-                    reason,
-                };
-                authorize(&intent, confirm, &profile)?;
+                let dest = out.unwrap_or_else(|| GEN_PATH.to_string());
+                if !dest.starts_with("/ext/ether/") {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("yazma reddedildi: {dest} — yalnız /ext/ether/ altına yazılır"),
+                    )
+                    .into());
+                }
                 let content = generate_raw(pattern, freq_hz, duration_ms);
                 let samples = content
                     .lines()
                     .find(|l| l.starts_with("RAW_Data: "))
                     .map(|l| l.split_whitespace().count() - 1)
                     .unwrap_or(0);
-                // RPC ile yaz (oturum düşer → port CLI'ya geçer) → metin CLI ile gönder.
-                let port = first_port()?;
-                {
+
+                if save {
+                    // Yalnız kaydet: RF çıktısı yok, politika gerekmez.
+                    let port = first_port()?;
                     let mut session = Session::open(&port)?;
-                    session.write_file(GEN_PATH, &content)?;
+                    session.write_file(&dest, &content)?;
+                    println!(
+                        "→ {dest} kaydedildi ({} B · {samples} örnek · {:.3} MHz · {pattern:?})",
+                        content.len(),
+                        freq
+                    );
+                    return Ok(());
+                }
+
+                let intent = TxIntent {
+                    frequency_mhz: freq,
+                    file: dest.clone().into(),
+                    reason,
+                };
+                authorize(&intent, confirm, &profile)?;
+                println!(
+                    "Politika geçti — profil: {} · {:.3} MHz · {pattern:?} · {samples} örnek",
+                    profile.name, freq
+                );
+                let port = first_port()?;
+                // Tek CLI oturumu: storage write + tx (hızlı tepki).
+                let wait = duration_ms + 1200;
+                let out = cli_push_and_tx(&port, &dest, &content, None, wait)
+                    .map_err(|e| e.to_string())?;
+                if let Some(err) = cli_tx_error(&out) {
+                    return Err(err.into());
                 }
                 println!(
-                    "→ {GEN_PATH} yazıldı ({} B · {samples} örnek · {:.3} MHz · {pattern:?})",
-                    content.len(),
-                    freq
+                    "{dest} gönderildi · {:.3} MHz · {pattern:?}\n{}",
+                    freq,
+                    out.trim()
                 );
-                if samples >= 500 {
-                    println!("  (güvenli sınır: {samples} örnek — OOM koruması)");
-                }
-                let out = cli_transmit(&port, GEN_PATH, duration_ms + 1200)?;
-                println!("TX çıktısı: {}", out.trim());
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Command::Push { local, name } => {
+            let run = || -> Result<(), Box<dyn std::error::Error>> {
+                let content = std::fs::read_to_string(&local)?;
+                let base = name.unwrap_or_else(|| {
+                    std::path::Path::new(&local)
+                        .file_name()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "sinyal.sub".into())
+                });
+                // ad basit olmalı: dizin ayracı yok — yalnız dosya adı
+                let base = std::path::Path::new(&base)
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "sinyal.sub".into());
+                let dest = format!("/ext/ether/{base}");
+                let port = first_port()?;
+                let mut session = Session::open(&port)?;
+                session.write_file(&dest, &content)?;
+                println!(
+                    "→ {dest} kaydedildi ({} B) — elle çalmaya hazır",
+                    content.len()
+                );
                 Ok(())
             };
             if let Err(e) = run() {
