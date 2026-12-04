@@ -25,14 +25,13 @@ h2{font-family:'Cinzel',serif;font-size:15px;letter-spacing:.12em;color:var(--ac
 .kv{display:flex;flex-wrap:wrap;gap:6px 24px;font-size:15px}
 .kv b{font-family:'Cinzel',serif;color:var(--teal);font-weight:600}
 label{display:block;font-size:13px;color:var(--muted);letter-spacing:.06em;margin:10px 0 4px;text-transform:uppercase}
-input,select,textarea{width:100%;background:var(--crust);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:9px 12px;font-family:inherit;font-size:16px}
-input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+input,select{width:100%;background:var(--crust);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:9px 12px;font-family:inherit;font-size:16px}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
 .row{display:flex;gap:12px}.row>div{flex:1}
-button{font-family:'Cinzel',serif;letter-spacing:.06em;background:var(--accent);color:#11111b;border:0;border-radius:4px;padding:11px 22px;font-size:15px;cursor:pointer}
+button{font-family:'Cinzel',serif;letter-spacing:.06em;background:var(--accent);color:#11111b;border:0;border-radius:4px;padding:11px 22px;font-size:15px;cursor:pointer;width:100%}
 button:hover{filter:brightness(1.1)}
 button:disabled{opacity:.5;cursor:wait}
-button.ghost{background:transparent;border:1px solid var(--border);color:var(--muted)}
-button.small{padding:5px 12px;font-size:13px}
+button.ghost{background:transparent;border:1px solid var(--border);color:var(--muted);width:auto;padding:5px 12px;font-size:13px}
 .check{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:15px;color:var(--muted)}
 .check input{width:auto}
 pre{background:var(--crust);border:1px solid var(--border);border-radius:4px;padding:12px;font-size:13px;white-space:pre-wrap;word-break:break-all;margin:12px 0 0;max-height:180px;overflow:auto}
@@ -43,6 +42,7 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 .files{display:flex;flex-direction:column;gap:6px}
 .file{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--crust);border:1px solid var(--border);border-radius:4px;padding:7px 12px;font-size:14px}
 .file span{word-break:break-all}
+.hint{font-size:13px;color:var(--faint);margin-top:8px}
 </style>
 </head>
 <body>
@@ -67,6 +67,17 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 </section>
 
 <section class="panel">
+  <h2>Hızlı Test <span class="faint">tek tuş · onay penceresi çıkar ·433.92 MHz ·1 tekrar</span></h2>
+  <div class="row">
+    <div><button id="q-noise" onclick="quick('noise','Parazit')">Parazit gönder</button></div>
+    <div><button id="q-pulse" onclick="quick('pulse','Nabız')">Nabız gönder</button></div>
+    <div><button id="q-morse" onclick="quickMorse()">Morse "KAPI" gönder</button></div>
+  </div>
+  <div class="hint">Radyo433.920 MHz'de açık olsun. Duyduğunuzu net yaz: parazit mi, nabız mı, morse mi, hiçbir şey mi.</div>
+  <pre id="qout" hidden></pre>
+</section>
+
+<section class="panel">
   <h2>Üretilen Sinyal Yayınla <span class="faint">(tx-gen)</span></h2>
   <div class="row">
     <div>
@@ -84,6 +95,14 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
       <label>Süre (ms)</label>
       <input id="duration" type="number" value="1500">
     </div>
+    <div>
+      <label>Tekrar</label>
+      <select id="repeat">
+        <option value="1">1</option>
+        <option value="3">3</option>
+        <option value="10" selected>10</option>
+      </select>
+    </div>
   </div>
   <label>Gerekçe (zorunlu — loga yazılır)</label>
   <input id="reason" type="text" placeholder="ör. sezon 1 testi">
@@ -93,32 +112,37 @@ th{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 </section>
 
 <section class="panel">
-  <h2>Cihaz Dosyaları <button class="ghost small" onclick="loadFiles()">yenile</button></h2>
+  <h2>Cihaz Dosyaları <span class="faint" style="text-transform:none">tekrar:
+    <select id="frepeat" style="width:auto;padding:3px 8px;font-size:14px">
+      <option value="1" selected>1</option><option value="5">5</option><option value="10">10</option>
+    </select></span>
+    <button class="ghost" onclick="loadFiles()">yenile</button></h2>
   <div class="files" id="files"><span class="faint">yükleniyor…</span></div>
 </section>
 
 <section class="panel">
-  <h2>Yayın Günlüğü <button class="ghost small" onclick="loadLog()">yenile</button></h2>
+  <h2>Yayın Günlüğü <button class="ghost" onclick="loadLog()">yenile</button></h2>
   <table id="log"><thead><tr><th>Saat</th><th>Tür</th><th>Ayrıntı</th><th>Sonuç</th></tr></thead><tbody></tbody></table>
 </section>
 
-<div class="faint">flipper-ether · yalnız 127.0.0.1 · TX sunucu tarafında band politikasından geçer · MIT</div>
+<div class="faint">flipper-ether · yalnız127.0.0.1 · TX sunucu tarafında band politikasından geçer · MIT</div>
 
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
+let busy = false;
 
 async function j(url, opts) {
   const r = await fetch(url, opts);
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((body && (body.message || body)) || r.statusText);
+  if (!r.ok) throw new Error((body && body.message) || r.statusText);
   return body;
 }
 
 function fmtTime(epoch) {
-  const d = new Date(epoch * 1000);
-  return d.toLocaleTimeString("tr-TR", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  return new Date(epoch * 1000).toLocaleTimeString("tr-TR",
+    {hour:"2-digit", minute:"2-digit", second:"2-digit"});
 }
 
 async function loadStatus() {
@@ -131,58 +155,76 @@ async function loadStatus() {
     const dot = $("dot");
     dot.className = "dot " + (s.busy ? "busy" : (s.ping_ok ? "ok" : "bad"));
     $("ping").textContent = s.busy ? "yayın sürüyor…" : (s.ping_ok ? "bağlı" : "cevap yok");
-    $("status-note").textContent = s.busy ? "cihaz meşgul — diğer istekler bekler" : "";
+    $("status-note").textContent = s.busy ? "cihaz meşgul — istekler sıraya girer" : "";
   } catch (e) {
     $("dot").className = "dot bad";
     $("ping").textContent = "panel hatası: " + e.message;
   }
 }
 
-async function doTx() {
-  const btn = $("txbtn"), out = $("txout");
-  const reason = $("reason").value.trim();
-  if (reason.length < 3) { out.hidden = false; out.textContent = "Gerekçe yaz (en az 3 karakter)."; return; }
-  if (!$("confirm").checked) { out.hidden = false; out.textContent = "Onay kutusunu işaretle."; return; }
-  btn.disabled = true; out.hidden = false; out.textContent = "yayın hazırlanıyor…";
+function setBusy(b) {
+  busy = b;
+  for (const id of ["q-noise","q-pulse","q-morse","txbtn"]) $(id).disabled = b;
+}
+
+function show(el, text) { el.hidden = false; el.textContent = text; }
+
+async function post(url, payload, out) {
+  setBusy(true);
+  show(out, "yayın hazırlanıyor… (birkaç saniye)");
   try {
-    const res = await j("/api/tx-gen", {
+    const res = await j(url, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        pattern: $("pattern").value,
-        freq: parseFloat($("freq").value),
-        reason: reason,
-        confirm: true,
-        duration_ms: parseInt($("duration").value || "1500", 10)
-      })
+      body: JSON.stringify(payload)
     });
-    out.textContent = res.message;
+    show(out, res.message);
   } catch (e) {
-    out.textContent = "HATA: " + e.message;
+    show(out, "HATA: " + e.message);
   } finally {
-    btn.disabled = false;
+    setBusy(false);
     loadLog(); loadStatus();
   }
 }
 
+async function quick(pattern, label) {
+  if (!confirm(label + " gönderilsin mi? (433.92 MHz ·1 tekrar)")) return;
+  await post("/api/tx-gen", {
+    pattern, freq: 433.92, reason: "hızlı test — " + label.toLowerCase(),
+    confirm: true, duration_ms: 1500, repeat: 1
+  }, $("qout"));
+}
+
+async function quickMorse() {
+  if (!confirm('Morse "KAPI" gönderilsin mi? (433.92 MHz ·1 tekrar)')) return;
+  await post("/api/send", {
+    file: "/ext/ether/3-morse-kapi.sub", reason: "hızlı test — morse kapi",
+    confirm: true, repeat: 1
+  }, $("qout"));
+}
+
+async function doTx() {
+  const reason = $("reason").value.trim();
+  const out = $("txout");
+  if (reason.length < 3) { show(out, "Gerekçe yaz (en az3 karakter)."); return; }
+  if (!$("confirm").checked) { show(out, "Onay kutusunu işaretle."); return; }
+  await post("/api/tx-gen", {
+    pattern: $("pattern").value,
+    freq: parseFloat($("freq").value),
+    reason, confirm: true,
+    duration_ms: parseInt($("duration").value || "1500", 10),
+    repeat: parseInt($("repeat").value, 10)
+  }, out);
+}
+
 async function sendFile(path) {
   const reason = $("reason").value.trim();
-  if (reason.length < 3) { alert("Önce gerekçe yaz (en az 3 karakter)."); return; }
+  if (reason.length < 3) { alert("Önce ana formdan gerekçe yaz (en az3 karakter)."); return; }
   if (!confirm(path + " gönderilsin mi?")) return;
-  const out = $("txout");
-  out.hidden = false; out.textContent = "gönderiliyor: " + path;
-  try {
-    const res = await j("/api/send", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({file: path, reason: reason, confirm: true})
-    });
-    out.textContent = res.message;
-  } catch (e) {
-    out.textContent = "HATA: " + e.message;
-  } finally {
-    loadLog(); loadStatus();
-  }
+  await post("/api/send", {
+    file: path, reason, confirm: true,
+    repeat: parseInt($("frepeat").value, 10)
+  }, $("txout"));
 }
 
 async function loadFiles() {
@@ -197,7 +239,7 @@ async function loadFiles() {
       const name = document.createElement("span");
       name.textContent = f;
       const btn = document.createElement("button");
-      btn.className = "small ghost";
+      btn.className = "ghost";
       btn.textContent = "Gönder";
       btn.onclick = () => sendFile(f);
       row.appendChild(name); row.appendChild(btn);
@@ -216,9 +258,15 @@ async function loadLog() {
     if (!entries.length) tb.innerHTML = '<tr><td colspan="4" class="faint">kayıt yok</td></tr>';
     for (const e of entries) {
       const tr = document.createElement("tr");
-      tr.innerHTML = "<td>" + fmtTime(e.epoch_secs) + "</td><td>" + e.kind
-        + "</td><td></td><td class='" + (e.ok ? "ok'>✓" : "err'>✗") + "</td>";
-      tr.children[2].textContent = e.detail;
+      const cells = [
+        fmtTime(e.epoch_secs), e.kind, e.detail, e.ok ? "✓" : "✗"
+      ];
+      cells.forEach((c, i) => {
+        const td = document.createElement("td");
+        td.textContent = c;
+        if (i === 3) td.className = e.ok ? "ok" : "err";
+        tr.appendChild(td);
+      });
       tb.appendChild(tr);
     }
   } catch (e) { /* sessiz */ }

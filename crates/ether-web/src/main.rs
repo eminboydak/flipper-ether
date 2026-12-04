@@ -61,6 +61,8 @@ struct TxGenReq {
     #[serde(default)]
     confirm: bool,
     duration_ms: Option<u64>,
+    /// Tekar sayısı (None = cihaz defaultu10)
+    repeat: Option<u32>,
 }
 
 fn default_freq() -> f64 {
@@ -74,6 +76,8 @@ struct SendReq {
     reason: String,
     #[serde(default)]
     confirm: bool,
+    /// Tekar sayısı (None = cihaz defaultu10)
+    repeat: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -199,6 +203,7 @@ async fn tx_gen(State(st): State<AppState>, Json(req): Json<TxGenReq>) -> Json<T
     let freq = req.freq;
     let confirm = req.confirm;
     let duration = req.duration_ms.unwrap_or(1500);
+    let repeat = req.repeat.unwrap_or(10);
     let pattern_str = req.pattern.clone();
     let reason = req.reason.clone();
     let dev = st.dev.clone();
@@ -219,9 +224,11 @@ async fn tx_gen(State(st): State<AppState>, Json(req): Json<TxGenReq>) -> Json<T
             let mut session = Session::open(&port).map_err(|e| e.to_string())?;
             session.write_file(GEN_PATH, &content).map_err(|e| e.to_string())?;
         }
-        let out = cli_transmit(&port, GEN_PATH, duration + 1200).map_err(|e| e.to_string())?;
+        let wait = duration * repeat as u64 + 1200;
+        let cmd = format!("subghz tx_from_file {GEN_PATH} {repeat}");
+        let out = cli_transmit_with(&port, &cmd, wait).map_err(|e| e.to_string())?;
         Ok(format!(
-            "{GEN_PATH} yazıldı ({} B) · {:.3} MHz · {pattern:?}\n{}",
+            "{GEN_PATH} yazıldı ({} B) · {:.3} MHz · {pattern:?} · {repeat}×\n{}",
             content.len(),
             freq,
             out.trim()
@@ -257,6 +264,7 @@ async fn send_file(State(st): State<AppState>, Json(req): Json<SendReq>) -> Json
     let file = req.file.clone();
     let reason = req.reason.clone();
     let confirm = req.confirm;
+    let repeat = req.repeat.unwrap_or(10);
     let outcome = tokio::task::spawn_blocking(move || -> Result<String, String> {
         let _g = dev.lock().map_err(|e| e.to_string())?;
         let profile = BandProfile::load().map_err(|e| e.to_string())?;
@@ -275,7 +283,7 @@ async fn send_file(State(st): State<AppState>, Json(req): Json<SendReq>) -> Json
             reason: reason.clone(),
         };
         authorize(&intent, confirm, &profile).map_err(|e| e.to_string())?;
-        let wait = 2000 + content
+        let dur = content
             .lines()
             .find(|l| l.starts_with("RAW_Data: "))
             .map(|l| {
@@ -287,8 +295,10 @@ async fn send_file(State(st): State<AppState>, Json(req): Json<SendReq>) -> Json
                     / 1000
             })
             .unwrap_or(1000);
-        let out = cli_transmit(&port, &file, wait + 1500).map_err(|e| e.to_string())?;
-        Ok(format!("{file} · {freq_hz} Hz\n{}", out.trim()))
+        let wait = dur * repeat as u64 + 1500;
+        let cmd = format!("subghz tx_from_file {file} {repeat}");
+        let out = cli_transmit_with(&port, &cmd, wait).map_err(|e| e.to_string())?;
+        Ok(format!("{file} · {freq_hz} Hz · {repeat}×\n{}", out.trim()))
     })
     .await;
 
